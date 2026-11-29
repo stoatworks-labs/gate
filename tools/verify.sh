@@ -40,6 +40,20 @@
 #   pipe          the fleet's frame contract, plus what a closed stdout (exit
 #                 1, not SIGPIPE's 141), an unknown cue, a stepped option, a
 #                 stepped event and a ramped slider do. (Gate has no boolean.)
+#   repeats       Resolume draws each instant two or more times (the preview,
+#                 the output, the thumbnails) with SetTime repeating the same
+#                 time: a moving clip through --pipe once and --repeat 3 must be
+#                 byte for byte the same, every physics check must pass with
+#                 every frame drawn three times, and --hostclock sends
+#                 Resolume's clock (milliseconds from 1e8, NOT declared,
+#                 paced in real time): every repeat is its instant's first
+#                 draw, and the switch from the wall clock to the host's is
+#                 one frame, not the 0.25 s leap it was.
+#   glstate       the host's GL state comes back from InitGL, ProcessOpenGL
+#                 and DeInitGL as it was, and none of what a host leaves on
+#                 (blend, scissor, an unpack buffer...) reaches the passes.
+#   construct     a constructor takes microseconds and touches no file: the
+#                 log folder is made (by mkdir(2), not a shell) at InitGL.
 #   sweep         does every control change the picture (the mean of 60 frames,
 #                 150 for the rare events). A GLSL uniform whose name does not
 #                 match the C++ is ignored without a word.
@@ -330,6 +344,82 @@ fi
 rm -f "$out.a" "$out.b"
 rm -f "$raw" "$cues" "$out"
 
+#---------------------------------------------------------------------------
+# Resolume draws each instant two or more times -- the preview, the output,
+# the thumbnails -- with SetTime repeating the same time. A repeat must draw
+# what the instant's first draw drew and pull nothing on: not the film, not
+# the hold, not the clock's unit vote.
+#---------------------------------------------------------------------------
+step "repeats (every instant drawn three times, as Resolume does)"
+raw=$( mktemp ); once=$( mktemp ); thrice=$( mktemp )
+python3 - "$raw" $W $H <<'PY'
+import sys
+path, W, H = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+out = bytearray()
+for n in range(40):
+    for y in range(H):
+        for x in range(W):
+            bar = (n * 3) % W <= x < (n * 3) % W + 6
+            out += bytes((250, 250, 250, 255)) if bar else bytes(((x * 4 + n * 5) % 256, (y * 7) % 256, 40 + 4 * n, 255))
+open(path, 'wb').write(out)
+PY
+marks=(--set Scratches=1 --set Dust=1 --set Hair=1 --set Splices=0.5)
+"$GATEST" --pipe --size ${W}x${H} "${marks[@]}" < "$raw" > "$once" 2>/dev/null
+"$GATEST" --pipe --size ${W}x${H} "${marks[@]}" --repeat 3 < "$raw" > "$thrice" 2>/dev/null
+if [ -s "$once" ] && cmp -s "$once" "$thrice"; then
+	pass "40 frames of a moving clip, every mark up: drawn once and three times an instant, byte for byte the same"
+else
+	fail "drawing each instant three times changes the picture -- run: $GATEST --pipe --repeat 3"
+fi
+rm -f "$raw" "$once" "$thrice"
+for check in flicker hold scratch weave fade resize; do
+	if out=$("$GATEST" --$check --size 320x180 --repeat 3 2>&1); then
+		pass "gatest --$check --repeat 3: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 )"
+	else
+		fail "gatest --$check --repeat 3 at 320x180"
+		printf '%s\n' "$out" | sed 's/^/      /'
+	fi
+done
+# Paced in real time (about a second), on the GPU: the software renderer is
+# too slow to keep a 60 Hz pace and is not bit-repeatable from draw to draw.
+if out=$("$GATEST" --hostclock --size 320x180 2>&1); then
+	pass "gatest --hostclock: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 ) (Resolume's clock: repeats held, the unit measured, no leap at the switch)"
+else
+	fail "gatest --hostclock"
+	printf '%s\n' "$out" | sed 's/^/      /'
+fi
+
+#---------------------------------------------------------------------------
+# The host's GL state. Every piece of state the passes touch is dirtied
+# before each draw and read back after it; the picture must be a clean
+# state's, byte for byte. InitGL and DeInitGL too. On the GPU: the software
+# renderer is not bit-repeatable from run to run.
+#---------------------------------------------------------------------------
+step "glstate"
+for size in 320x180 1280x720; do
+	if out=$("$GATEST" --glstate --size $size 2>&1); then
+		pass "gatest --glstate at $size: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 )"
+	else
+		fail "gatest --glstate at $size"
+		printf '%s\n' "$out" | grep -E 'FAIL|^            ' | sed 's/^/      /'
+	fi
+done
+
+#---------------------------------------------------------------------------
+# The constructor, in a process of its own (the log is set up once per
+# process): the first of 50 under a millisecond, no log folder made by any of
+# them (gatest points GATE_LOG_DIR at a folder with a quote in its name, which
+# the old `mkdir -p '...'` shell broke on), and after InitGL a log there that
+# says the plugin loaded.
+#---------------------------------------------------------------------------
+step "construct"
+if out=$( env -u GATE_LOG_DIR "$GATEST" --construct 2>&1 ); then
+	pass "gatest --construct: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 ) ($( printf '%s\n' "$out" | grep -oE 'the first [0-9]+ us' ))"
+else
+	fail "gatest --construct"
+	printf '%s\n' "$out" | sed 's/^/      /'
+fi
+
 step "sweep"
 if out=$(python3 tools/sweep.py --binary "$GATEST" 2>/dev/null); then
 	pass "$( printf '%s\n' "$out" | tail -1 )"
@@ -458,12 +548,15 @@ if [ "$(uname)" = "Darwin" ]; then
 		if [ ! -x "$OFXPROBE" ]; then
 			printf '   skipped: ofxprobe not built at %s -- the OpenFX render is unchecked\n' "$OFXPROBE"
 		else
+			# Every render below passes --no-system-dirs, so an installed Gate
+			# can't be what is measured. One there is still worth a note: a
+			# host that scans /Library/OFX/Plugins (Resolve) loads that one.
 			installed=$("$OFXPROBE" --json 2>/dev/null)
 			case "$installed" in
-				*'"com.stoatworks.gate"'*) fail "an installed plugin already has the identifier com.stoatworks.gate -- ofxprobe would measure that, not this build" ;;
-				*) pass "no installed plugin shadows com.stoatworks.gate" ;;
+				*'"com.stoatworks.gate"'*) printf '   note: an installed plugin in /Library/OFX/Plugins has the identifier com.stoatworks.gate; the renders here skip it (--no-system-dirs), but Resolve would load it\n' ;;
 			esac
-			out=$("$OFXPROBE" --dir "$BUILD" --render com.stoatworks.gate --size 320x180 2>&1)
+			pass "ofxprobe renders this build only (--no-system-dirs)"
+			out=$("$OFXPROBE" --no-system-dirs --dir "$BUILD" --render com.stoatworks.gate --size 320x180 2>&1)
 			if ! printf '%s\n' "$out" | grep -q "rendered"; then
 				fail "the OpenFX bundle does not render"
 				printf '%s\n' "$out" | sed 's/^/      /'
@@ -547,6 +640,22 @@ PY
 			rm -rf "$tmp"
 		fi
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

@@ -7,6 +7,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace gate::diag
@@ -38,9 +40,12 @@ std::string homeDirectory()
 }
 
 /// Same locations the rest of the fleet uses, so one folder holds everything.
+/// GATE_LOG_DIR overrides it (gatest --construct points it at a folder that
+/// does not exist yet). It was FILAMENT_LOG_DIR, copied from filament, so
+/// setting filament's override moved this plugin's log into filament's folder.
 std::string logDirectory()
 {
-	const std::string override_ = environmentVariable( "FILAMENT_LOG_DIR" );
+	const std::string override_ = environmentVariable( "GATE_LOG_DIR" );
 	if( !override_.empty() )
 		return override_;
 
@@ -67,8 +72,20 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	// mkdir(2), one component at a time. This was `std::system( "mkdir -p
+	// '" + path + "'" )` from the constructor: a shell forked inside the host,
+	// 3-4 ms of it, and a single quote anywhere in $HOME (or GATE_LOG_DIR)
+	// ended the quoted word early, so the folder was never made and nothing
+	// was ever logged. An existing component fails with EEXIST, which is fine.
+	std::string partial;
+	partial.reserve( path.size() );
+	for( size_t i = 0; i < path.size(); ++i )
+	{
+		partial += path[ i ];
+		if( path[ i ] == '/' && partial.size() > 1 )
+			(void)::mkdir( partial.c_str(), 0755 );
+	}
+	(void)::mkdir( path.c_str(), 0755 );
 #endif
 }
 

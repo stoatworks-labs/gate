@@ -120,7 +120,7 @@ def ffgl_hold(fps, frames):
     (segments, the input frame each reads, the input frame 'above')."""
     out = []
     film, last_now, running = 0.0, -1.0, False
-    held, current, held_frame, have_previous = [None, None], 0, -1, False
+    held, current, held_frame, previous_held, have_previous = [None, None], 0, -1, -1, False
     for m in range(frames):
         now = m / RATE
         dt = 1.0 / 60.0 if last_now < 0 else min(max(now - last_now, 0.0), 0.25)
@@ -134,9 +134,10 @@ def ffgl_hold(fps, frames):
         if latest > held_frame or held[current] is None:
             if held[current] is not None and held_frame >= 0:
                 previous_frame, current, have_previous = held_frame, 1 - current, True
+                previous_held = held_frame
             held[current], held_frame = m, latest
         elif have_previous:
-            previous_frame = held_frame - 1
+            previous_frame = previous_held
         pictures = tuple(held[1 - current] if have_previous and k <= previous_frame else held[current] for k in segs)
         above = held[1 - current] if have_previous else held[current]
         out.append((tuple(segs), pictures, above))

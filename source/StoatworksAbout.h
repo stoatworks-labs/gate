@@ -20,7 +20,7 @@ namespace stoatworks::about
     inline constexpr auto guide = "https://stoatworks-labs.com/software/gate/guide/";
     inline constexpr auto page = "https://stoatworks-labs.com/software/gate/";
     inline constexpr auto repo = "https://github.com/stoatworks-labs/gate";
-    inline constexpr auto versionFallback = "v0.2.1";
+    inline constexpr auto versionFallback = "v0.2.2";
 
     inline constexpr auto org = "Stoatworks Labs";
     inline constexpr auto home = "https://stoatworks-labs.com";

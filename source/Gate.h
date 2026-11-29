@@ -24,7 +24,9 @@
 
 	Time is frame-relative: the film position is kept in double, in
 	projector frames, and advanced by each frame's real elapsed seconds; the
-	shader sees weights and offsets, never a clock. The print is a pure
+	shader sees weights and offsets, never a clock. A draw at the same host
+	time as the last (Resolume draws each instant for the preview, the output
+	and the thumbnails) is that instant again, and advances nothing. The print is a pure
 	function of the film position and a seed (Model.h), held on the CPU, so a
 	resize cannot touch it; the two held pictures are resampled, not
 	reallocated, when the raster changes. See AGENTS.md for the traps.
@@ -107,8 +109,10 @@ public:
 	};
 
 private:
-	/// The host's clock in seconds, whatever unit it arrived in.
-	double nowSeconds();
+	/// This draw's step on the clock, in seconds, unclamped. False for a
+	/// repeat: the same instant drawn again (the preview, the output, a
+	/// thumbnail), which must change nothing. See Gate.cpp.
+	bool advanceClock( double& step );
 
 	ffglex::FFGLShader captureShader;
 	ffglex::FFGLShader resampleShader;
@@ -119,6 +123,7 @@ private:
 	gate::PassBuffer spare;      ///< a resize's scratch buffer
 	int current = 0;             ///< which of `held` is the newest
 	int64_t heldFrame = -1;      ///< the projector frame in held[ current ]
+	int64_t previousHeld = -1;   ///< and in held[ 1 - current ], once havePrevious
 	bool havePrevious = false;
 	GLuint printTexture = 0;
 
@@ -136,15 +141,15 @@ private:
 	std::vector< gate::model::Scratch > lastScratches;
 	std::vector< gate::model::Scratch > scratchOverride;
 
-	//--- the clock (readout's unit voting) -----------------------------------
+	//--- the clock (readout's unit voting, wheel's one-clock step) ----------
 	bool hostTimeSeen   = false;
 	double clockScale   = 0.0;///< 0 until decided; then 1.0 or 0.001
-	double wallStart    = -1.0;
-	double lastWallTime = -1.0;
-	double lastRawTime  = -1.0;
+	double lastWallTime = -1.0;///< wall seconds at the last COUNTED draw
+	double lastRawTime  = -1.0;///< host time at the last counted draw, -1 for none
 	int secondsVotes    = 0;
 	int millisVotes     = 0;
-	double lastNow      = -1.0;
+	bool counted        = false;///< a draw has been counted
+	int repeatRun       = 0;
 	int clockFrames     = 0;
 
 	int perturb = 0;

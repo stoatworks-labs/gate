@@ -68,7 +68,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         bmp = os.path.join(tmp, "probe.bmp")
         probe = subprocess.run(
-            [args.ofxprobe, "--dir", args.dir, "--render", IDENTIFIER, "--size", args.size, "--out", bmp] + ofx_sets,
+            [args.ofxprobe, "--no-system-dirs", "--dir", args.dir, "--render", IDENTIFIER, "--size", args.size, "--out", bmp] + ofx_sets,
             capture_output=True, text=True)
         if probe.returncode != 0 or "rendered" not in probe.stdout or "WARNING" in probe.stderr:
             print(probe.stdout + probe.stderr)

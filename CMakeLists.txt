@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Gate
-    VERSION 0.2.1
+    VERSION 0.2.2
     LANGUAGES CXX
 )
 
@@ -103,12 +103,15 @@ add_library(gate_core OBJECT
     source/StoatworksAboutParams.h
     source/Diag.h
     source/Diag.cpp
+    source/GLState.h
     source/PassBuffer.h
     source/PassBuffer.cpp
     source/Shaders.h
     source/Shaders.cpp
     source/Gate.h
     source/Gate.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(gate_core PUBLIC source)
@@ -119,6 +122,13 @@ target_include_directories(gate_core PUBLIC source)
 target_link_libraries(gate_core PUBLIC ffgl::sdk gate_model)
 target_compile_definitions(gate_core PUBLIC GATE_VERSION="${PROJECT_VERSION}")
 set_target_properties(gate_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# GA01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(gate_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" GA01)
 
 find_package(Threads REQUIRED)
 target_link_libraries(gate_core PUBLIC Threads::Threads)

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Faded Seventies Print" uniqueId="GA01" className="SW Gate">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Gate" type="DryWetEffect" uniqueTypeId="GA01" uniqueId="6735470879985" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Gate" type="FFGLEffect" uniqueTypeId="GA01" uniqueId="1859884382855" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="FPS" T="FLOAT" default="2" value="2" storeChoices="0"/>
+        <ParamChoice name="Blades" T="FLOAT" default="2" value="2" storeChoices="0"/>
+        <ParamRange name="Shutter Angle" T="DOUBLE" default="0.8333333134651184" value="0.8333">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Lamp" T="FLOAT" default="1" value="1" storeChoices="0"/>
+        <ParamRange name="Weave" T="DOUBLE" default="0.25" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Shrinkage" T="DOUBLE" default="0.25" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Hair" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Scratches" T="DOUBLE" default="0.3499999940395355" value="0.45">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Dust" T="DOUBLE" default="0.30000001192092896" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Splices" T="DOUBLE" default="0.05000000074505806" value="0.08">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Age" T="DOUBLE" default="0.10000000149011612" value="0.85">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Vignette" T="DOUBLE" default="0.4000000059604645" value="0.45">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="GA01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

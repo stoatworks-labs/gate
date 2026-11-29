@@ -822,6 +822,7 @@ function createRenderer(gl, quad) {
   //--- Gate's members --------------------------------------------------------
   let current = 0;
   let heldFrame = -1;
+  let previousHeld = -1;
   let havePrevious = false;
   let lastWidth = 0;
   let lastHeight = 0;
@@ -851,6 +852,7 @@ function createRenderer(gl, quad) {
     spare.dispose();
     current = 0;
     heldFrame = -1;
+    previousHeld = -1;
     havePrevious = false;
     lastWidth = 0;
     lastHeight = 0;
@@ -946,13 +948,17 @@ function createRenderer(gl, quad) {
       if (newFrame) {
         if (isValid(held[current]) && heldFrame >= 0 && !noHold) {
           previousFrame = heldFrame;
+          previousHeld = heldFrame;
           current = 1 - current;
           havePrevious = true;
         }
         held[current].ensure(width, height, gl.RGBA16F);
         heldFrame = latest;
       } else if (havePrevious) {
-        previousFrame = heldFrame - 1; // any earlier frame is in held[ 1 - current ]
+        // The frame the older picture was captured as, as on the draw that
+        // captured the newer one (it was heldFrame - 1: wrong after a stall
+        // that pulled down two frames in one display frame).
+        previousFrame = previousHeld;
       }
 
       //------------------------------------------------------------------

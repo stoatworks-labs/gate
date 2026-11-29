@@ -1,8 +1,11 @@
 #include "Gate.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
 #include "Exposure.h"
+#include "GLState.h"
 #include "Model.h"
 #include "Shaders.h"
 
@@ -35,6 +38,17 @@ namespace
 /// Frames that must agree before the host's clock unit is settled.
 constexpr int kClockVotes = 4;
 
+/// Closer than this to the last counted draw's time is the same instant drawn
+/// again, not a new frame: Resolume draws one instant for the preview, the
+/// output and the thumbnails, with SetTime handing over the same time each
+/// draw. Half a millisecond is 2000 fps, which no real frame rate reaches.
+constexpr double kRepeatSeconds = 0.0005;
+
+/// More repeats in a row than any host draws one instant for. Past this the
+/// clock has stopped, and every draw counts again -- with no time passed,
+/// which here is the frame the clock did not move: the film stays put.
+constexpr int kMaxRepeats = 8;
+
 double wallSeconds()
 {
 	using namespace std::chrono;
@@ -51,6 +65,18 @@ std::string glStringOrUnknown( GLenum name )
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	gate::diag::init();
+	gate::diag::info( message );
+}
+} // namespace
+
 Gate::Gate()
 {
 	SetMinInputs( 1 );
@@ -132,12 +158,25 @@ Gate::Gate()
 
 	FFGLLog::LogToHost( "Created Gate effect" );
 
-	diag::init();
+	//No diag::init() here. A constructor must take microseconds: Arena 7.29
+	//deinitialises one instance on another thread while it constructs the
+	//next, and the SDK's prototype can be deleted mid-instantiateGL behind a
+	//slow one. Opening the log (a folder made, a line written) is InitGL's.
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Gate::InitGL( const FFGLViewportStruct* vp )
 {
+	//The host's state, given back however this returns (GLState.h): the
+	//quad's scopes leave the vertex array and the array buffer at 0, the
+	//print texture's allocation reads from a bound unpack buffer.
+	HostGLState hostState;
+
+	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR )
 	            + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
@@ -188,6 +227,7 @@ FFResult Gate::InitGL( const FFGLViewportStruct* vp )
 
 	current      = 0;
 	heldFrame    = -1;
+	previousHeld = -1;
 	havePrevious = false;
 	lastWidth = lastHeight = 0;
 
@@ -204,23 +244,49 @@ FFResult Gate::SetTime( double time )
 	return CFFGLPlugin::SetTime( time );
 }
 
-//The unit voting is readout's, unchanged: the ratio of the host's clock
-//delta to a steady clock's names the unit outright, and nothing plausible
-//sits between 1 and 1000.
-double Gate::nowSeconds()
+//The unit voting is readout's: the ratio of the host's clock delta to a
+//steady clock's names the unit outright, and nothing plausible sits between
+//1 and 1000. The repeat guard and the one-clock step are wheel's (Clock.cpp).
+bool Gate::advanceClock( double& step )
 {
 	const double wallNow = wallSeconds();
-	if( wallStart < 0.0 )
-		wallStart = wallNow;
+	const bool hostTicks = hostTimeSeen && hostTime >= 0.0;
 
-	if( !hostTimeSeen || hostTime < 0.0 )
-		return wallNow - wallStart;
-
-	const double raw = hostTime;
-
-	if( clockScale == 0.0 && lastRawTime >= 0.0 && lastWallTime >= 0.0 )
+	//The same instant, drawn again? Compared on the clock that is driving:
+	//the host's number when there is one (before its unit is settled only
+	//the very same number is, because the wall clock moves between two draws
+	//of one instant), the wall clock when there is none. A repeat leaves
+	//everything where the instant's first draw put it, the readings the next
+	//step and the next vote are measured from included: a vote measured from
+	//a repeat's wall reading would be over the gap since that draw, not over
+	//a frame.
+	bool candidate = false;
+	if( counted )
 	{
-		const double hostDelta = raw - lastRawTime;
+		if( hostTicks && lastRawTime >= 0.0 )
+		{
+			const double rawStep = hostTime - lastRawTime;
+			candidate            = clockScale != 0.0 ? rawStep >= 0.0 && rawStep * clockScale < kRepeatSeconds : rawStep == 0.0;
+		}
+		else if( !hostTicks && lastRawTime < 0.0 )
+		{
+			const double wallStep = wallNow - lastWallTime;
+			candidate             = wallStep >= 0.0 && wallStep < kRepeatSeconds;
+		}
+	}
+	if( candidate )
+	{
+		if( ++repeatRun <= kMaxRepeats )
+			return false;
+		//Past kMaxRepeats the clock has stopped, and every draw counts again.
+	}
+	else
+		repeatRun = 0;
+
+	//Decide the unit, between counted draws only.
+	if( clockScale == 0.0 && hostTicks && lastRawTime >= 0.0 && lastWallTime >= 0.0 )
+	{
+		const double hostDelta = hostTime - lastRawTime;
 		const double wallDelta = wallNow - lastWallTime;
 
 		//A paused host, a looping clip or a stalled frame tells us nothing.
@@ -236,13 +302,28 @@ double Gate::nowSeconds()
 				clockScale = millisVotes > secondsVotes ? 0.001 : 1.0;
 		}
 	}
-	lastRawTime  = raw;
-	lastWallTime = wallNow;
 
-	//Until the unit is settled, run on the real clock rather than assume one:
-	//wrong in origin but right in rate, where assuming seconds would be a
-	//thousand times fast on Resolume.
-	return clockScale != 0.0 ? raw * clockScale : wallNow - wallStart;
+	//The step, taken on ONE clock: the host's own once its unit is known --
+	//including the draw it was decided on -- and the wall's until then. The
+	//step used to be the difference of two readings, the wall's last and the
+	//host's first on the frame the unit was decided: the distance between
+	//the two clocks' origins (Arena's is ~1e5 s), which the 0.25 s clamp made
+	//a six-frame leap of the film at 24 fps, all six integrated into one
+	//display frame. Until the unit is settled the wall clock is wrong in
+	//origin but right in rate, where assuming seconds would be a thousand
+	//times fast on Resolume.
+	if( !counted )
+		step = model::kNominalFrame;
+	else if( hostTicks && clockScale != 0.0 && lastRawTime >= 0.0 )
+		step = ( hostTime - lastRawTime ) * clockScale;
+	else
+		step = wallNow - lastWallTime;
+
+	counted = true;
+	if( hostTicks )
+		lastRawTime = hostTime;
+	lastWallTime = wallNow;
+	return true;
 }
 
 //---------------------------------------------------------------------------
@@ -259,6 +340,10 @@ FFResult Gate::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 
 	const int width  = static_cast< int >( input.Width );
 	const int height = static_cast< int >( input.Height );
+
+	//The host's GL state, given back however this returns, and kept out of
+	//the passes (GLState.h).
+	HostGLState hostState;
 
 	//The host's viewport, read before anything of ours changes it.
 	//ScopedFBOBinding restores the framebuffer binding and only that.
@@ -297,25 +382,34 @@ FFResult Gate::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	// absolute reaches the shader. The display frame's exposure is the whole
 	// display period, [ p0, p1 ]; a frame the clock did not move reuses the
 	// last exposure's length rather than dividing by zero.
+	//
+	// A repeat -- the same instant drawn again for the preview, the output or
+	// a thumbnail -- is that instant's exposure again: the film is not pulled
+	// on, nothing is captured, and the picture is the first draw's (whatever
+	// the controls say now). Every draw used to be a frame, and before the
+	// clock's unit was settled a second draw ran on the wall clock: it pulled
+	// the film on by the microseconds since the first and exposed only that
+	// long, the shutter sampled at an instant, black or a third too bright.
 	//---------------------------------------------------------------------
-	const double now = nowSeconds();
-	double dt        = kNominalFrame;
-	if( lastNow >= 0.0 )
-		dt = std::clamp( now - lastNow, 0.0, kMaxFrameDelta );
-	lastNow = now;
-	if( ++clockFrames == 60 )
-		diag::info( "host clock at frame 60: raw=" + std::to_string( hostTime ) + " scale=" + std::to_string( clockScale )
-		            + " seconds=" + std::to_string( now ) );
-
-	const double exposure = dt > 0.0 ? dt : lastExposure;
-	if( dt > 0.0 )
-		lastExposure = dt;
-	const double p1 = ( running ? filmPosition : 0.0 ) + dt * fps;
-	const double p0 = p1 - exposure * fps;
-	running         = true;
-	filmPosition    = p1;
-	windowP0        = p0;
-	windowP1        = p1;
+	double step       = 0.0;
+	const bool counts = advanceClock( step ) || !running;
+	if( counts )
+	{
+		const double dt       = std::clamp( step, 0.0, kMaxFrameDelta );
+		const double exposure = dt > 0.0 ? dt : lastExposure;
+		if( dt > 0.0 )
+			lastExposure = dt;
+		const double p1 = ( running ? filmPosition : 0.0 ) + dt * fps;
+		running         = true;
+		filmPosition    = p1;
+		windowP0        = p1 - exposure * fps;
+		windowP1        = p1;
+		if( ++clockFrames == 60 )
+			diag::info( "host clock at frame 60: raw=" + std::to_string( hostTime ) + " scale=" + std::to_string( clockScale )
+			            + " step=" + std::to_string( step ) + " film=" + std::to_string( filmPosition ) );
+	}
+	const double p0 = windowP0;
+	const double p1 = windowP1;
 
 	Segment segments[ kMaxSegments ];
 	const int count      = Segments( p0, p1, settings.blades, settings.open, ( perturb & kPerturbInstant ) != 0, segments );
@@ -377,6 +471,7 @@ FFResult Gate::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		if( held[ current ].IsValid() && heldFrame >= 0 && !noHold )
 		{
 			previousFrame = heldFrame;
+			previousHeld  = heldFrame;
 			current       = 1 - current;
 			havePrevious  = true;
 		}
@@ -388,7 +483,17 @@ FFResult Gate::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		heldFrame = latest;
 	}
 	else if( havePrevious )
-		previousFrame = heldFrame - 1;//any earlier frame is in held[ 1 - current ]
+	{
+		//The frame the older picture was captured as, as on the draw that
+		//captured the newer one: every frame after it is in the newer. It was
+		//heldFrame - 1, which is the same frame only when the last capture
+		//followed its predecessor directly; after a stall that pulled down two
+		//frames in one display frame (the frame between them never captured)
+		//the draw that captured showed that frame from the newer picture and
+		//every later draw of the same exposure, a repeat for the preview or
+		//the output included, from the older.
+		previousFrame = previousHeld;
+	}
 
 	//---------------------------------------------------------------------
 	// The print, for every projector frame this display frame shows
@@ -489,6 +594,8 @@ FFResult Gate::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 //---------------------------------------------------------------------------
 FFResult Gate::DeInitGL()
 {
+	HostGLState hostState;
+
 	captureShader.FreeGLResources();
 	resampleShader.FreeGLResources();
 	outputShader.FreeGLResources();
@@ -503,6 +610,7 @@ FFResult Gate::DeInitGL()
 	}
 	current      = 0;
 	heldFrame    = -1;
+	previousHeld = -1;
 	havePrevious = false;
 	return FF_SUCCESS;
 }

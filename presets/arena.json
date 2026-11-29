@@ -1,0 +1,115 @@
+{
+  "SW Gate": {
+    "kind": "effect",
+    "uid": "GA01",
+    "keep": [
+      "Framing",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Fresh Print",
+        "params": {
+          "FPS": "24",
+          "Blades": "3",
+          "Shutter Angle": 0.8333,
+          "Lamp": "Xenon",
+          "Weave": 0.1,
+          "Shrinkage": 0,
+          "Hair": 0,
+          "Scratches": 0.05,
+          "Dust": 0.1,
+          "Splices": 0,
+          "Age": 0,
+          "Vignette": 0.3
+        }
+      },
+      {
+        "name": "Rep-House Print",
+        "params": {
+          "FPS": "24",
+          "Blades": "3",
+          "Shutter Angle": 0.8333,
+          "Lamp": "Xenon",
+          "Weave": 0.4,
+          "Shrinkage": 0.5,
+          "Hair": 0.5,
+          "Scratches": 0.7,
+          "Dust": 0.6,
+          "Splices": 0.15,
+          "Age": 0.35,
+          "Vignette": 0.5
+        }
+      },
+      {
+        "name": "Faded Seventies Print",
+        "params": {
+          "FPS": "24",
+          "Blades": "3",
+          "Shutter Angle": 0.8333,
+          "Lamp": "Xenon",
+          "Weave": 0.3,
+          "Shrinkage": 0.4,
+          "Hair": 0.3,
+          "Scratches": 0.45,
+          "Dust": 0.4,
+          "Splices": 0.08,
+          "Age": 0.85,
+          "Vignette": 0.45
+        }
+      },
+      {
+        "name": "Carbon-Arc Picture Palace",
+        "params": {
+          "FPS": "24",
+          "Blades": "3",
+          "Shutter Angle": 0.9444,
+          "Lamp": "Carbon Arc",
+          "Weave": 0.5,
+          "Shrinkage": 0.3,
+          "Hair": 0.4,
+          "Scratches": 0.5,
+          "Dust": 0.5,
+          "Splices": 0.1,
+          "Age": 0.5,
+          "Vignette": 0.6
+        }
+      },
+      {
+        "name": "Silent Era 18 fps",
+        "params": {
+          "FPS": "18",
+          "Blades": "3",
+          "Shutter Angle": 0.9444,
+          "Lamp": "Carbon Arc",
+          "Weave": 0.9,
+          "Shrinkage": 1.0,
+          "Hair": 0.7,
+          "Scratches": 0.9,
+          "Dust": 0.85,
+          "Splices": 0.4,
+          "Age": 0.15,
+          "Vignette": 0.8
+        }
+      },
+      {
+        "name": "Tungsten Home Projector",
+        "params": {
+          "FPS": "16",
+          "Blades": "3",
+          "Shutter Angle": 1.0,
+          "Lamp": "Tungsten",
+          "Weave": 0.7,
+          "Shrinkage": 0.7,
+          "Hair": 0.5,
+          "Scratches": 0.4,
+          "Dust": 0.7,
+          "Splices": 0.3,
+          "Age": 0.3,
+          "Vignette": 0.9
+        }
+      }
+    ]
+  }
+}
