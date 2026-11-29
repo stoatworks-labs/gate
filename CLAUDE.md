@@ -18,8 +18,10 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
   into `~/Documents/Resolume Arena/Extra Effects`
 - The OpenFX plugin is built by the same configure: `build/Gate.ofx.bundle` (`-DBUILD_OFX=OFF`
   to skip). `-DGATE_BUILD_FFGL=OFF` builds it alone with no FFGL SDK, GL or GLEW (the Linux
-  job). Never install it into `/Library/OFX/Plugins` from a session (root-owned, and an
-  installed copy would shadow the build in ofxprobe)
+  job). Never install it into `/Library/OFX/Plugins` from a session (root-owned). Every
+  ofxprobe render in verify.sh and the tools passes `--no-system-dirs`, so an installed copy
+  can't shadow the build there, but Resolve loads the installed one: this Mac has a stale Gate
+  there from 2026-10-08, and verify.sh prints a note while one is installed
 - Render the OpenFX plugin once: `../resolume-ofx-bridge/build/ofxprobe --dir build --render
   com.stoatworks.gate --size 640x360 --out /tmp/o.bmp [--set weave=1]` (time 0, a 60 fps
   clip, its own ramp as input; parameters by script name: `fps`, `blades`, `shutterAngle`,
@@ -34,7 +36,8 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
 - Other sources: `--source flat --level 0.5`, `--source white`, `--source black`
 - The exact GLSL the plugin compiles: `./build/gatest --dump-shaders DIR`
 - Footage through the real shaders — **`--pipe`**, raw RGBA frames in, raw RGBA frames
-  out, with `--size WxH`, `--fps N` (frame n is clocked at n / fps) and an optional
+  out, with `--size WxH`, `--fps N` (frame n is clocked at n / fps; keep it under 2000: a
+  step under 0.5 ms is a repeat to the plugin) and an optional
   `--script` of `frame Parameter Name value` cues. A slider ramps linearly between
   cues; an option, a boolean and an integer STEP (they hold the last cue at or before
   the frame); an event fires on its cue frame only. A cue naming no parameter is refused
@@ -45,8 +48,11 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
 
 ## Verify
 - Everything: `tools/verify.sh` (fresh universal build + glslc + the reserved-word grep
-  + every check at 320x180 AND 1280x720 AND on the software renderer + --pipe + the
-  sweep + the bundle; ~6 min on this Mac, most of it the software renderer)
+  + every physics check at 320x180 AND 1280x720 AND on the software renderer + --pipe + the
+  repeats (`--pipe` once against `--repeat 3`, every physics check with `--repeat 3`,
+  `--hostclock`) + `--glstate` at both rasters + `--construct` + the sweep + the bundle and
+  oxbow + the openfx step + the Arena presets; ~6 min on this Mac, most of it the software
+  renderer)
 - The flicker's spectrum is the shutter's Fourier series: `./build/gatest --flicker`
 - The hold, the pictures per second, the pull-down in the dark: `./build/gatest --hold`
 - Scratches stay put while the picture moves; side sets polarity: `./build/gatest --scratch`
@@ -55,9 +61,25 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
 - The print and the held pictures survive a resize: `./build/gatest --resize`
 - The checks can fail: `./build/gatest --negative`; one perturbation verbosely:
   `./build/gatest --perturb BITS --scratch` (bits in `Model.h`)
-- Every check takes `--size WxH`; CI runs them at 320x180
+- The host's habits (v0.2.2), GPU only: `--hostclock` (8 checks: Resolume's ms clock from 1e8
+  and a seconds clock from 100, undeclared, three draws an instant, paced in real time —
+  every repeat is its instant's first draw byte for byte, no step over 0.1 s, the host's own
+  1/60 s from frame 8; then a declared clock with a 0.1 s stall), `--glstate` (11 checks: a
+  dirtied host through ProcessOpenGL, InitGL and DeInitGL — every item handed back, the
+  picture a clean state's; verify.sh runs it at 320x180 and 1280x720)
+- `--construct` (3 checks): the process's FIRST constructor under 1 ms, no log folder; after
+  InitGL the log is in `GATE_LOG_DIR`. `main()` runs it before anything else and makes a fresh
+  `GATE_LOG_DIR` (with an apostrophe) unless one is set; one naming an existing folder fails,
+  so verify.sh runs it under `env -u GATE_LOG_DIR`
+- `--repeat N` (any rendering check or `--pipe`): every frame drawn N times at one SetTime,
+  the last draw read back. verify.sh runs the six physics checks with `--repeat 3` at 320x180
+- Every check takes `--size WxH`. CI (`.github/workflows/ci.yml`) runs `--names`, the six
+  physics checks and `--negative` at 320x180, and the sweep; it does NOT run the repeats,
+  `--hostclock`, `--glstate`, `--construct` or the Arena presets step — verify.sh does
 - CI's renderer, on this Mac: `GATEST_RENDERER=software ./build/gatest --weave --size 320x180`
-  (Apple's software renderer, not repeatable at the last bit; verify.sh runs every check on it)
+  (Apple's software renderer, not repeatable at the last bit; verify.sh runs every physics
+  check on it, but not `--hostclock`, which it is too slow to pace, nor `--glstate`, whose
+  byte-for-byte results it doesn't repeat; `--construct` runs once, on the GPU)
 - No name over 16 characters, none duplicated: `./build/gatest --names`
 - No dead controls: `python3 tools/sweep.py` (`--size WxH`, `--jobs N`)
 - Render cost and the state held: `./build/gatest --bench`
@@ -71,6 +93,29 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
   host with `--seq`/`--key`/`--batch` (built from resolume-ofx-bridge, October 2026); frames
   where gatest's accumulated clock ties at a pull-down (FPS 24 from frame 14, 25 from 11)
   are reported apart
+- The Arena presets are current: verify.sh's "Arena presets" step runs the kit's
+  `arena_presets.py build . --check` (kit path overridable with `ARENA_PRESETS_KIT`;
+  skipped loudly without the backend checkout)
+
+## Arena presets
+- SW Gate (`presets/arena/Video Effects/SW Gate/`) has six, all Arena-only (there is no
+  Preset control): Fresh Print, Rep-House Print, Faded Seventies Print, Carbon-Arc Picture
+  Palace, Silent Era 18 fps, Tungsten Home Projector. Each sets FPS, Blades, Shutter Angle,
+  Lamp and the eight wear controls; all six are 3 blades at 270° or wider (photosensitivity).
+  Ledger `GA01` (`arena_presets_embed(gate_core … GA01)`).
+- **`presets/arena.json` is hand-written**, in slider units: Shutter Angle = (degrees − 45) /
+  270, Splices = per minute / 60, Shrinkage = percent / 2, Vignette = degrees / 35; choices by
+  option NAME, looked up in `presets/arena-schema.json`. Edit it, then
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  for `presets/arena/**.xml`, compiled in by `cmake/ArenaPresets.cmake`. Commit both: the
+  build only embeds the XML.
+- `keep`: Framing (a property of the clip), Mix, Opacity. Cue Dots is a momentary event and
+  can't be stored. The About block is never carried.
+- `presets/arena-schema.json` is `arena_presets.py harvest <worktree>` against a running Arena;
+  redo it when a control changes. `check` and `shots` need Arena restarted on the new build.
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the kit's
+  `sync.sh`; edit the master. The constructor calls `installBundled`, which writes only inside
+  Arena/Avenue, once per process, and never deletes: keep preset names stable once shipped.
 
 ## Notes
 - **The machine, not the look.** `Model.{h,cpp}` is the projector and the print in
@@ -82,6 +127,23 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
   frame's real seconds × FPS. The exposure is the whole display period; a frame on
   which the host clock did not move reuses the last exposure's length. The shader sees
   weights and offsets, never a time.
+- **One clock, repeats held** (v0.2.2, `advanceClock( step )`). Resolume's clock is
+  undeclared: the wall clock drives until the unit vote settles, then the host's own step,
+  from the very draw it settles on (wheel's `Clock.cpp`; the old two-clock difference leapt
+  ~250 ms there). A draw under 0.5 ms after the last counted one (`kRepeatSeconds`) is the
+  same instant drawn again (Resolume draws each 2–3 times): nothing moves, nothing is
+  captured, for up to 8 in a row (`kMaxRepeats`). Votes and steps are measured between
+  counted draws only. `--hostclock`
+- **`previousHeld`** is the frame in the older held picture, recorded at the swap. Never
+  `heldFrame − 1`: after a long step that names the wrong frame.
+- **`HostGLState` (`GLState.h`) wraps InitGL, ProcessOpenGL and DeInitGL**: the host's GL
+  state saved and put back on every return; blend, depth, scissor, cull, pixel buffers off
+  for the passes. A new pass that binds a fifth texture unit needs `kUnits` raised.
+  `--glstate`
+- **The constructor must take microseconds** (Arena 7.29 constructs the next instance while
+  it deinitialises the last). No `diag::init` there: InitGL opens the log (mkdir(2), never a
+  shell). The one disk write a constructor may make is `installBundled`, inside Arena or
+  Avenue. `--construct`
 - **The print is a pure function of the film position and a seed.** Nothing about it
   lives in a GPU buffer, so a resize cannot touch it. The cue schedule is the one piece
   of state (the frame Cue Dots was pressed on).
@@ -138,15 +200,19 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
 - FFGL id is `GA01`, display name `SW Gate`.
 
 ## Not done yet
-- **Never loaded into Resolume on macOS.** Everything numeric is measured offline against
-  the real plugin class in a headless CGL context, plus an `oxbow` load. On Windows it passes
-  the fleet's Arena gate (Arena 7.27.1, llvmpipe), 9/9 (see AGENTS.md).
+- **In Resolume, only driven through REST.** v0.2.2 loads in Arena 7.29 on macOS and its six
+  presets list, recall exactly and draw as stills; never watched moving. Everything numeric
+  is measured offline against the real plugin class in a headless CGL context, plus an
+  `oxbow` load. On Windows v0.1.0 passed the fleet's Arena gate (Arena 7.27.1, llvmpipe), 9/9
+  (see AGENTS.md); v0.2.2 on Windows: WINDOWS_PENDING.
+- Not verified: if Arena drew thumbnails through the same instance at another size, the held
+  pictures would be resampled on every draw.
 - **The OpenFX build has met one real host**: Resolve 21.1's Fusion page, where the
   first build failed (no frame rate) and the fixed one renders within 1/255 of the test
   host at 24 fps (the lead, 2026-10-04, six 1080p frames). Resolve's Edit and Color pages,
   Vegas, Nuke and Natron are untried. Otherwise ofxprobe and the test host on macOS, a
   Rocky 8 `dlopen` in CI, the Windows compiler.
-- No factory presets, no Stock or seed control.
+- No Preset control (the six presets are Arena-only, above), no Stock or seed control.
 - The default shutter is 3 blades at 270° (photosensitivity; AGENTS.md "The three questions").
 - `StoatworksAbout.h`, `ATTRIBUTIONS.md`, `.github/ISSUE_TEMPLATE/` and `.github/FUNDING.yml`
   are GENERATED by the backend's sync scripts; the user guide is `docs/USER-GUIDE.md` (PDF
@@ -167,7 +233,9 @@ a place to edit.
 - The page's CPU half (Model.cpp's shutter, weave, print and lamps, Controls.cpp's
   laws, the clock, hold and print upload of `ProcessOpenGL`) is a **hand port**;
   change it by hand with the C++. Only a reader checks it. The defaults are
-  hand-copied from `Gate::Gate()` too.
+  hand-copied from `Gate::Gate()` too. v0.2.2's `previousHeld` is ported; the repeat guard
+  and the one-clock step are not (the page's kit clock has no vote and draws each frame
+  once). The port is live only once the page is redeployed.
 - Verify a deploy **by content**:
   `curl -s 'https://gate-demo.stoatworks-labs.com/?cb=1' | grep -o '<title>[^<]*'`.
 
@@ -178,4 +246,7 @@ a place to edit.
     ~/Library/Logs/gate/gate.YYYY-MM-DD.log        (macOS)
     %LOCALAPPDATA%\gate\logs\gate.YYYY-MM-DD.log   (Windows)
 
-Frame 60 logs the host clock's raw value and the unit the voting settled on.
+Frame 60 logs the host clock's raw value, the unit the voting settled on, the step and the
+film position. `GATE_LOG_DIR` overrides the folder (before v0.2.2 it was wrongly
+`FILAMENT_LOG_DIR`, copied from filament). The log is opened by InitGL, not the
+constructor; the preset installer's logger opens it itself if it runs first.

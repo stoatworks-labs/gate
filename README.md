@@ -1,10 +1,12 @@
 # gate
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It's **never been loaded into
-> Resolume on macOS**; there it's loaded by [oxbow](https://github.com/stoatworks-labs/oxbow),
-> which is a real FFGL host but isn't Resolume. On Windows it passes the fleet's Arena gate
-> in Resolume Arena 7.27.1 on software rendering. The OpenFX build renders in DaVinci Resolve
+> (Anthropic), directed and reviewed by a human author. In Resolume on macOS it's only been
+> driven through Arena's REST API: v0.2.2 loads in Arena 7.29, and its six presets are listed,
+> recalled exactly and drawn there as stills on a test picture, never watched moving. It's also
+> loaded by [oxbow](https://github.com/stoatworks-labs/oxbow), which is a real FFGL host but
+> isn't Resolume. On Windows v0.1.0 passed the fleet's Arena gate in Resolume Arena 7.27.1 on
+> software rendering; v0.2.2 on Windows: WINDOWS_PENDING. The OpenFX build renders in DaVinci Resolve
 > Studio 21.1 on macOS as a Fusion tool, within one level in 255 of the test host (its first
 > build failed there; this one's fixed), and I haven't tried it in Vegas, Nuke or Natron.
 > Everything else is measured by an offline harness that drives the real plugin class in a
@@ -142,6 +144,40 @@ three splices a minute, and dyes just starting to go. I picked them on Resolume'
 The output is opaque at Mix 1: the projection paints the whole frame, whatever the clip's
 alpha.
 
+## Presets in Resolume's preset menu
+
+From v0.2.2, Resolume's own preset menu (the dropdown at the top of the effect's panel) has
+six presets for SW Gate. Gate has no Preset control, so all six are Arena-only. Each sets FPS,
+Blades, Shutter Angle, Lamp and the eight wear controls (Weave, Shrinkage, Hair, Scratches,
+Dust, Splices, Age and Vignette):
+
+- **Fresh Print**: a new print. 24 fps, Xenon, a touch of weave, the odd scratch and speck, no
+  hair, no splices, no fading.
+- **Rep-House Print**: a well-run repertory print. 24 fps, Xenon, a print shrunk 1% and weaving
+  more, plenty of scratches and dust, a hair, nine splices a minute, the dyes going (Age 0.35).
+- **Faded Seventies Print**: a faded 1970s print. 24 fps, Xenon, moderate wear and Age 0.85: the
+  greys go pink and the blacks red.
+- **Carbon-Arc Picture Palace**: a carbon-arc house. 24 fps with the shutter open to 300°, the
+  Carbon Arc lamp, middling wear all round, Age 0.5, darker corners.
+- **Silent Era 18 fps**: an 18 fps silent print, heavily worn. Carbon Arc at 300°, the weave
+  near full on a print shrunk 2%, heavy scratches and dust, 24 splices a minute.
+- **Tungsten Home Projector**: a 16 fps tungsten home projector. The shutter open to 315°, the
+  orange lamp, lots of weave and dust, 18 splices a minute, the darkest corners.
+
+All six use 3 blades at 270° or wider, so at a 60 Hz output their flicker is about ±8% of the
+light or less, like the defaults' (24 fps at 270°: about ±8% at 12 Hz; 18 fps at 300°: about
+±4% at 6 Hz). `presets/arena.json` has the exact names and values; the
+[user guide](docs/USER-GUIDE.md) says what each control does.
+
+There's nothing to install: the first time Arena or Avenue loads Gate, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Gate/` (Avenue's own folders in Avenue)
+before Resolume reads that folder. Loaded anywhere but Resolume, it writes nothing. No preset
+touches Framing (where the frame line sits belongs to the clip, not the look), Mix or Arena's
+Opacity, and none can store Cue Dots, which is a button. Gate only replaces a preset it wrote
+and you haven't changed: edit one and yours stays, delete one and it stays gone. Delete the
+`SW Gate` folder to get them all back, or set `STOATWORKS_ARENA_PRESETS=off` to stop it writing
+anything.
+
 ## OpenFX — Resolve, Vegas, Nuke, Natron
 
 The same projector also builds as an OpenFX plugin, so it runs in DaVinci Resolve (Edit and
@@ -201,23 +237,54 @@ the CPU (`Projection.cpp`, line for line against the GLSL, each copy marked
 
 ## Status
 
-**v0.2.1, released 6 October 2026, and still early days.** v0.2.0 added the OpenFX build; v0.2.1
-corrects what its description says about Resolve's Fusion page. There is a
-[user guide](https://stoatworks-labs.com/software/gate/guide/)
+**v0.2.2, and still early days.** v0.2.1 came out on 6 October 2026 (v0.2.0 added the OpenFX
+build; v0.2.1 corrected what its description says about Resolve's Fusion page). v0.2.2 adds the
+presets above, and:
+
+- **A clip no longer stutters or jumps a few frames after you apply Gate.** Resolume doesn't say
+  whether its clock counts seconds or milliseconds, so for its first few frames Gate runs on its
+  own clock while it measures which, then switches to Resolume's. The frame it switched on leapt
+  about 250 ms, six projector frames at 24 fps crammed into one display frame. That frame now
+  takes Resolume's own step.
+- **The preview, the output and the thumbnails no longer disagree or flash** in the first
+  frames or after a stall. Resolume draws each instant two or three times, and each extra draw
+  used to move the film on. A draw less than half a millisecond after the last is now that
+  instant again and moves nothing (up to 8 in a row; more than that is a stopped clock). After a
+  long step Gate also used to guess which frame its older held picture was, and could guess
+  wrong, so repeats of that instant differed; it now records the frame it actually holds.
+- **Scratches and dust no longer go missing, and the effect no longer draws nothing**, when
+  Resolume leaves blending, a scissor or a pixel buffer switched on. Gate sets its own drawing
+  state for its passes and gives Resolume's back exactly as it found it.
+- **Loading is faster.** Creating the effect ran a shell command (3–4.5 ms); it now takes about
+  10 µs. The log works with an apostrophe in your home folder's path, and its folder override is
+  now `GATE_LOG_DIR` (it was wrongly `FILAMENT_LOG_DIR`, copied from a sibling plugin). Inside
+  Resolume the first instance still writes the presets above to disk.
+- **The picture is otherwise unchanged.** Opaque output on a moving clip is byte-identical to
+  v0.2.1's, and the render cost is the same.
+
+**macOS, v0.2.2 in Resolume Arena 7.29**: Resolume has only driven it through its REST API. It
+loads, and every one of the six presets is listed under SW Gate and recalls exactly the values
+`presets/arena.json` asks for, read back through the API. Each was drawn there as a still on a
+test picture; none was watched moving, so the fixes above are proven by the harness, not in
+Resolume.
+
+There is a [user guide](https://stoatworks-labs.com/software/gate/guide/)
 ([PDF](docs/USER-GUIDE.pdf)) and a [project page](https://stoatworks-labs.com/software/gate/).
 
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this Mac (M4 Max, macOS 26.4) against a fresh universal
-Release build, running every check at 320×180 and 1280×720 and again on Apple's software
-renderer, which is what a GPU-less CI runner has. What it establishes:
+Release build, running every physics check at 320×180 and 1280×720 and again on Apple's
+software renderer, which is what a GPU-less CI runner has; from v0.2.2 it also runs them with
+every frame drawn three times, and the host-clock, GL-state and constructor checks on the GPU.
+What it establishes:
 
 - **Flicker.** Two blades at 24 fps: the strongest line at 12.00 Hz, amplitude 0.29271,
   against 0.29271 from the Fourier series; three blades 0.19514 at 12 Hz; 25 fps 0.23094
   at 10 Hz; 18 fps × 3 blades at 240° 0.08953 at 6 Hz. Every DFT bin within 2.3e-8.
 - **Hold.** Every display frame inside one projector frame shows the input captured at
   its pull-down; every one spanning a pull-down blends the two frames in the shutter's
-  proportions; 24 (and 25) pictures captured each second. At 2400 Hz every exposure that
+  proportions; 24 (and 25) pictures captured each second. At 1800 Hz every exposure that
   contains a pull-down is exactly black.
 - **Scratch.** A scratch on whole pixels takes exactly its columns, on every frame of a
   moving, weaving picture; one at a fractional x reads back to 1.8e-5 px and doesn't
@@ -234,11 +301,31 @@ renderer, which is what a GPU-less CI runner has. What it establishes:
   that ignores shrinkage fail the weave; dyes fading alike fail the fade; a resize that
   makes a new print, or clears the held pictures, fails the resize.
 - **No dead controls**: all 15 change the picture.
+- **Repeats** (from v0.2.2). 40 frames of a moving clip with every mark up, drawn once and
+  drawn three times an instant, are byte for byte the same, and every physics check passes with
+  every frame drawn three times.
+- **Resolume's clock** (from v0.2.2, `gatest --hostclock`). Milliseconds from 1e8 and seconds
+  from 100, the unit left for the plugin to measure, three draws an instant, paced in real
+  time: no repeat moves the film or changes a byte (v0.2.1: 8 of 36 moved it), no step is
+  longer than 0.1 s (the longest about 20 ms; v0.2.1: 250.9 ms at the switch), and from frame
+  8 every step is the host's 1/60 s within 1e-11 s. With a declared clock and a 0.1 s stall,
+  every repeat of the stalled frame matches its first draw (v0.2.1: 2 differed).
+- **The host's GL state** (from v0.2.2, `gatest --glstate`, at both rasters). With a host's
+  blend, depth test, scissor, culling, textures, program, buffers and pixel-store settings left
+  dirty, InitGL, every draw and DeInitGL give all of it back unchanged, and the picture is a
+  clean context's to the byte. v0.2.1 failed 8 of the 11 checks: nine items changed after every
+  draw, a host's blend changed every byte, and a bound unpack buffer failed every frame.
+- **The constructor** (from v0.2.2, `gatest --construct`). The first takes 9–11 µs and makes no
+  folder (v0.2.1: 3,015–4,460 µs, a shell's `mkdir`); the log folder is made at InitGL, through a
+  path with an apostrophe in it.
+- **Arena presets** (from v0.2.2). The preset XML compiled in is what `presets/arena.json` says
+  (the preset kit's `build . --check`).
 - **The bundle** is universal, and oxbow sees `SW Gate`, `GA01`, an effect, and renders 120
   frames through it.
 
 Render cost, `gatest --bench` (the defaults, best of three, `glFinish` both sides, a
-shared GPU):
+shared GPU), measured for v0.2.1; v0.2.2 measures the same within a shared GPU's noise
+(0.077–0.093, 0.093–0.094 and 0.265–0.274 ms over two runs):
 
 | | ms/frame | % of a 60 fps frame | state held |
 | --- | --- | --- | --- |
@@ -251,7 +338,7 @@ one frame of a resize); the print is on the CPU and costs a 4 KB texture row.
 
 ### In Resolume Arena, on Windows
 
-On Windows, a build of this source loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed.
+On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed. v0.2.2 on Windows: WINDOWS_PENDING.
 
 ### What filming the release video found
 
@@ -302,10 +389,13 @@ Fusion page.
 
 ### Not done
 
-- **Never loaded into Resolume on macOS.**
+- **In Resolume on macOS, only driven through Arena's REST API** (above): it loads, and its
+  presets list, recall and draw as stills. Nobody has watched it moving in Arena's own window,
+  so the hold, the flicker and the v0.2.2 fixes are proven by the harness, not in Resolume.
 - Seen only on Resolume's bundled demo clips, never on camera footage or film scans.
 - **No Stock control** (the spec imagined one; this release only has Age), no seed, no
-  display-shutter control for the double images, no factory presets.
+  display-shutter control for the double images, and no Preset control: the six presets are
+  only in Resolume's own menu.
 - **The OpenFX build has met one real host: DaVinci Resolve Studio 21.1 on macOS, as a
   Fusion tool.** There the first build stopped the render, because Fusion reports no frame
   rate on the clips; the fix (guarded reads that fall back to the effect's rate, then 24 fps)
@@ -355,11 +445,19 @@ tools/verify.sh                                   # everything, ~6 minutes
 ./build/gatest --list                             # the parameters
 ./build/gatest --flicker --size 320x180           # one check
 ./build/gatest --negative                         # every check can fail
+./build/gatest --hostclock --glstate              # Resolume's clock and repeats; the host's GL state
+./build/gatest --hold --repeat 3                  # any check, every frame drawn three times
+./build/gatest --construct                        # the constructor takes microseconds
 python3 tools/sweep.py                            # no dead controls
 python3 tools/ofx_agree.py --ofxprobe ../resolume-ofx-bridge/build/ofxprobe \
     --dir build --gatest build/gatest             # the OpenFX build against the FFGL build
 ffmpeg -i clip.mov -vf fps=60 -f rawvideo -pix_fmt rgba - | ./build/gatest --pipe --size 1280x720 | ffplay -f rawvideo -pixel_format rgba -video_size 1280x720 -framerate 60 -
 ```
+
+The presets in Resolume's menu are written by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under `presets/arena/`, which
+is committed and compiled into the plugin, and `tools/verify.sh` checks it is current.
 
 `CLAUDE.md` is the command reference and `AGENTS.md` the reasoning: the machine, the
 traps, and where every tolerance comes from.

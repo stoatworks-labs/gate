@@ -12,7 +12,10 @@ A film projector's gate, shutter and print, as an FFGL 2.1 effect (`GA01`, shown
 `SW Gate`) for Resolume Arena and Avenue. C++17 + GLSL 4.10, CMake, universal macOS
 `.bundle` and (in CI) a Windows `.dll`. MIT, at
 `github.com/stoatworks-labs/gate`. Released v0.1.0 on 2026-09-25; v0.2.0, which adds the
-OpenFX build, on 2026-10-04.
+OpenFX build, on 2026-10-04; v0.2.1 on 2026-10-06. **v0.2.2** adds six
+Arena-native presets (below) and the fixes under "Resolume's habits, found for v0.2.2" in the
+traps. On macOS Resolume has only driven it through its REST API (Arena 7.29: the presets
+listed, recalled exactly and drawn as stills); v0.2.2 on Windows: WINDOWS_PENDING.
 
 Since 2026-10-03 it is also an **OpenFX** effect (`com.stoatworks.gate`, shown as **Gate**
 under Stoatworks) for Resolve, Vegas, Nuke and Natron: a CPU render over the host's buffer,
@@ -53,11 +56,17 @@ is out of the way. The print is a physical strip. So:
 
 ### The pipeline
 
-1. **Clock and film** (CPU, double). `dt` is the host's real seconds since the last frame
-   (readout's unit voting; clamped to [0, 0.25 s], **no floor** — filament's trap: a
-   wetplate-style 1/240 s floor would integrate the wrong exposure). The film position
-   `p` (projector frames) advances by `dt × FPS`. The exposure is `[p − dt × FPS, p]`; a
-   frame on which the clock did not move reuses the last exposure's length.
+1. **Clock and film** (CPU, double). `advanceClock( step )` gives the host's real seconds
+   since the last counted draw (readout's unit voting), on **one clock**: the wall clock until
+   the unit is settled, the host's own step from the draw it is settled on (wheel's
+   `Clock.cpp`). First, the fleet's **repeat guard**: a draw under `kRepeatSeconds` (0.0005 s)
+   after the last counted one is the same instant drawn again, returns false and changes
+   nothing, for up to `kMaxRepeats` (8) in a row; past that the clock has stopped and every draw
+   counts again. `dt` is the step clamped to [0, 0.25 s], **no floor** — filament's trap: a
+   wetplate-style 1/240 s floor would integrate the wrong exposure. The film position `p`
+   (projector frames) advances by `dt × FPS`. The exposure is `[p − dt × FPS, p]`; a frame on
+   which the clock did not move reuses the last exposure's length, and a repeat keeps its
+   instant's exposure and film position and captures nothing.
 2. **Shutter** (CPU, closed form). For each projector frame the exposure overlaps, the
    open time in the overlap, `CumulativeOpen(b) − CumulativeOpen(a)`, divided by
    `open × (p1 − p0)` so a steady picture averages to itself. At most 8 frames (0.25 s at
@@ -91,7 +100,12 @@ is out of the way. The print is a physical strip. So:
 | `source/Projection.{h,cpp}` | The output pass and the capture's decode in C++, for the OpenFX build: `kOutputBody` line for line, both marked `//= mirrored`. |
 | `source/ofx/GateOFX.cpp` | The OpenFX plugin: parameters, the timeline clock, the hold as temporal fetches, Cue Dots as a keyframed toggle, marshalling, threads. |
 | `source/PassBuffer.*` | tinsel's FFGLFBO with the leak fixed, wetplate's Swap. |
-| `source/Gate.{h,cpp}` | The plugin: parameters, the clock, the film position, the hold, the print data, the passes, the test hooks. |
+| `source/Gate.{h,cpp}` | The plugin: parameters, the clock (`advanceClock`), the film position, the hold (`heldFrame`, and from v0.2.2 `previousHeld`), the print data, the passes, the test hooks. |
+| `source/GLState.h` | `HostGLState` (v0.2.2): the host's GL state saved on entry to InitGL, ProcessOpenGL and DeInitGL and put back on every return; blend, depth, scissor and cull off, unit 0 active, no pixel pack or unpack buffer and row lengths 0 for the passes meanwhile. |
+| `source/Diag.{h,cpp}` | The log file. From v0.2.2 opened by InitGL, never the constructor; the folder made by mkdir(2), one component at a time; `GATE_LOG_DIR` overrides it. |
+| `source/ArenaPresets.{h,cpp}`, `cmake/ArenaPresets.cmake` | The fleet kit's installer, vendored: Resolume's preset folder, once per process, only inside Arena or Avenue. |
+| `presets/arena.json` | The six Arena presets, written by hand (there is no Preset control to generate them from). |
+| `presets/arena/`, `presets/arena-schema.json` | The preset XML, built by the kit from `arena.json`, committed, compiled in by `arena_presets_embed(gate_core … GA01)`; the control list harvested from a running Arena. |
 | `tools/gatest/` | The harness: renders, measures, negative controls, benchmarks, pipes, dumps shaders. |
 | `tools/sweep.py`, `tools/verify.sh` | No dead control; all of it. |
 | `tools/ofx_agree.py` | The OpenFX build's frame 0 against the FFGL build's, per pixel (verify.sh's openfx step). |
@@ -172,15 +186,92 @@ A bare `git checkout` after `cd ~/dev/gate` was blocked as if it were in the sha
 `stoatworks-backend` checkout (the session's cwd). `git -C /Users/allansargeant/dev/gate`
 is the rule on this machine anyway.
 
+### Resolume's habits, found for v0.2.2
+
+The first five were real defects, and each has a check that fails on v0.2.1's code; the last
+two are the harness's own.
+
+**The frame the clock switched on leapt about 250 ms.** Resolume's clock is undeclared, so
+until the vote settles the unit the film runs on the wall clock. `nowSeconds()` returned the
+wall's reading before the vote and the host's after, and `dt` was the difference of the two:
+on the settling frame, the distance between the two clocks' origins (Arena's is ~1e5 s),
+which the 0.25 s clamp turned into a six-projector-frame leap at 24 fps, all six integrated
+into one display frame. **`advanceClock( step )` takes every step on one clock**: the wall's
+until the unit is known, the host's own step from the draw it is decided on (wheel's
+`Clock.cpp`). `--hostclock`'s longest step went from 250.9 ms to about 20 ms (the wall clock's
+scheduling before the switch; its bound is 0.1 s).
+
+**Repeats moved the film before the unit was settled.** Resolume draws each instant two or
+three times at one SetTime (the preview, the output, the thumbnails). On the wall clock a
+second draw pulled the film on by the microseconds since the first and exposed only that
+long: the shutter sampled at an instant, black or a third too bright, and preview and output
+disagreed. And the vote's baseline moved per draw, not per frame. **The repeat guard is first
+in `advanceClock`**, before the vote: a step under `kRepeatSeconds` (0.0005) moves nothing, for
+up to `kMaxRepeats` (8) in a row; more is a stopped clock and every draw counts again (with no
+time passed, so the film stays put). It compares on the clock that drives: the host's number
+when there is one (before the unit is settled only the very same number is a repeat, since a
+raw step has no unit yet), the wall clock when the host sends none. A repeat leaves every
+reading where the instant's first draw put it, so the next step and the next vote are measured
+between counted draws. `--hostclock`: 8 of 36 repeats moved the film on the old code, 0 now.
+
+**The older held picture was guessed, and after a long step guessed wrong.** On a draw that
+captured nothing, `previousFrame` was `heldFrame − 1`. That is the frame in the other held
+picture only when the last capture followed its predecessor directly; after a stall that
+pulled down two frames in one display frame (the one between never captured), the capturing
+draw showed that frame from the newer picture and every later draw of the same exposure,
+repeats included, from the older. **`previousHeld` records the frame actually held** when the
+pictures swap. `--hostclock`'s declared clock with a 0.1 s stall before frame 9: 2 repeat draws
+differed from their first, 0 now. `ofx_sequence.py`'s simulation of the FFGL bookkeeping and
+the demo carry the same fix.
+
+**The passes left the host's GL state changed, and inherited its state.** After each draw
+nine items were changed: the clear colour, the active unit, the textures on units 0 to 3, the
+program, the vertex array and the read framebuffer (the output pass bound the host's
+framebuffer as READ too; the four interleaved sampler scopes unwound onto unit 0). The other
+way, a host's blend changed every byte of the picture, and a bound pixel-unpack buffer turned
+the null pointer that allocates a held picture or the print texture into an offset into the
+host's buffer: every frame failed (or, with the print texture, every mark vanished). InitGL's
+quad left the texture on unit 3, the vertex array and the array buffer changed, and the frames
+after it were 3,288 bytes off a clean InitGL's. **`HostGLState` (`GLState.h`) wraps InitGL,
+ProcessOpenGL and DeInitGL**: it saves all of it on entry, sets what the passes assume, and puts
+the host's back on every return, the early failures included. `--glstate` (11 checks) failed 8
+on the old code, 0 now.
+
+**The constructor took 3,015–4,460 µs**, running `mkdir -p '<folder>'` through
+`std::system()`, and an apostrophe in the path ended the shell's quoting, so no folder and no
+log. Arena 7.29 instantiates the next plugin while it deinitialises the last on another
+thread, and the SDK's prototype can be deleted mid-instantiateGL behind a slow constructor.
+**Never call `diag::init` from the constructor**: InitGL calls it, under its `HostGLState`, and
+the folder is made by mkdir(2). `--construct` must time the process's FIRST `Gate`, so `main()`
+runs it before anything else constructs one: 9–11 µs now, against a 1 ms budget. The one
+thing the constructor does that may touch the disk is `installBundled` (the presets), only
+inside Arena or Avenue, and its logger (`presetLog`) calls `diag::init` itself so the line is
+not lost. The log override was `FILAMENT_LOG_DIR`, copied from filament, so setting filament's
+moved this plugin's log; it is **`GATE_LOG_DIR`** now.
+
+**The harness's synthetic display rates must stay under 2000 Hz.** `--hold` part 2 ran at
+2400 Hz, whose 0.42 ms steps fall under `kRepeatSeconds`, so the plugin took them for repeats
+of one instant and held the film (eight draws, then a "stopped clock"), and the exposures no
+longer matched the check's. No real display rate is that fast. It runs at **1800 Hz** now (an
+exposure is a 75th of a projector frame). The same goes for any `--fps` given to `--pipe` or a
+new check.
+
+**`--hostclock`, `--glstate` and `--construct` run on the GPU only.** `--hostclock` paces its
+frames in real time so the vote has a wall clock to measure against, and the software renderer
+is too slow to keep a 60 Hz pace; `--glstate` compares pictures byte for byte across runs, and
+the software renderer is not bit-repeatable. So verify.sh runs all three outside its
+software pass (`--glstate` at both rasters, the other two once).
+
 ### Inherited from the fleet, and all still true here
 
-`ScopedFBOBinding` does not restore the viewport (the host's is captured first and put back
-before the output pass); every `ffglex::Scoped*` clears to 0 on exit, so every `Ensure()`
+`ScopedFBOBinding` does not restore the viewport (`HostGLState` captures the host's first and
+it is put back before the output pass); every `ffglex::Scoped*` clears to 0 on exit, so every `Ensure()`
 and the print-data upload happen before the passes bind anything; `FFGLFBO::Release()`
 leaks the colour texture (`PassBuffer::Destroy()` deletes it first); a reallocated buffer
 is a cleared buffer, so the held pictures are resampled across a resize; `SetParamInfo`
 clamps a STANDARD default into 0..1; the core is an **OBJECT** library; `SetTextParameter`
-must return `FF_SUCCESS` for the About block; the harness drives a synthetic clock; an
+must return `FF_SUCCESS` for the About block; the harness drives a synthetic, declared clock
+(except `--hostclock`, which leaves the unit to the vote); an
 option's range reads back 0..1; Resolume's clock overflows a float, so the film position
 is double and the shader sees only weights and offsets; GLSL 4.10's reserved words
 (`packed` included) are not identifiers (verify greps); no `M_PI`, no `far`, no `near`; a
@@ -191,9 +282,13 @@ randomness is PCG integer hashing on the CPU; the demo clips carry alpha.
 
 ## Would this hold on another rasteriser, at another raster?
 
-One line per check. Every tolerance is derived, not fitted; every check ran at 320x180
-and 1280x720 and on Apple's software renderer at 320x180 in `verify.sh`. `kU` = 2^-24, a
-float's relative rounding. The numbers below are the 1280x720 run; 320x180 gives the same
+One line per check. Every tolerance is derived, not fitted; every physics check ran at
+320x180 and 1280x720 and on Apple's software renderer at 320x180 in `verify.sh`, and from
+v0.2.2 again at 320x180 with `--repeat 3`. The v0.2.2 checks run on the GPU only: `--glstate`
+at both rasters, `--hostclock` and `--construct` once (the traps say why). CI
+(`.github/workflows/ci.yml`) runs `--names`, the six physics checks and `--negative` at
+320x180 and the sweep; it does not run the repeats, `--hostclock`, `--glstate`, `--construct`
+or the Arena presets step. `kU` = 2^-24, a float's relative rounding. The numbers below are the 1280x720 run; 320x180 gives the same
 (the weave's in pixels scale with the raster; its statistics are the same seed's).
 
 | check | what it measures | tolerance and where it comes from | raster / renderer dependence |
@@ -203,7 +298,7 @@ float's relative rounding. The numbers below are the 1280x720 run; 320x180 gives
 | `--hold` one-frame | which input frame a one-frame exposure shows, read from the ratio of a per-frame level to a fixed reference | **2.5e-3**: 2^-10 for two half-float stores, plus float noise; levels are ≥ 1.1% apart | none; the lead keeps every exposure ≥ 0.011 frames from a pull-down |
 | `--hold` straddle | a two-frame exposure's picture against the two frames blended in the shutter's proportions (interval intersections) | 2.5e-3, the same | none |
 | `--hold` per second | pictures captured in each whole second, read from their levels | exact: FPS | none |
-| `--hold` dark | exposures containing a pull-down, at 2400 Hz | **exactly 0.0**: every weight is exactly 0 and 0 × T is 0 | none |
+| `--hold` dark | exposures containing a pull-down, at 1800 Hz (2400 before v0.2.2: under the repeat threshold) | **exactly 0.0**: every weight is exactly 0 and 0 × T is 0 | none |
 | `--hold` lit | exposures inside an opening, on white | 32 × 2 kU: white stores exactly, `2^0` is 1, the weight 2 is exact; 4 roundings allowed 32 | none |
 | `--scratch` whole pixel | columns 5/16 W to 5/16 W + W/64 lose exactly 50%, their neighbours nothing, on 46 frames of a moving, weaving picture | **32 × 2 kU** on each ratio of the scratched to the clean render: ≤ 7 roundings in one, 6 in the other, two `exp2` at 3 ULP, the division: 26 ULP, rounded up | whole only where W is a multiple of 64 (320 and 1280 are); otherwise only the fractional checks apply, and verify says so |
 | `--scratch` fractional | an emulsion scratch's centre from its read-back edges | **2 × (ratio tolerance / ln 2) / D + 2 W kU**: each edge's coverage is log2 q / D; plus an ULP of x W. 1.6e-4 px; measured 1.8e-5 | none: coverage is closed-form box overlap on `gl_FragCoord`, no filtering |
@@ -215,6 +310,10 @@ float's relative rounding. The numbers below are the 1280x720 run; 320x180 gives
 | `--fade` direction | R and B rise past G; cyan < yellow < magenta | strict inequalities | none |
 | `--resize` print | every pixel of frames 40–59 after a resize to 1.5x and back | **4 × 2 kU** relative, for a software renderer that is not bit-repeatable; measured 0 differ | the print is not at any raster |
 | `--resize` held | a straddling frame's centre pixel on the resize frame | 4 × 2 kU relative: the bilinear resample of a flat picture, `mix( v, v, t )` | the resize is to 1.5x whatever the raster |
+| `--repeat 3` (v0.2.2, verify.sh) | every physics check above with each frame drawn three times at one SetTime (the last draw read back); and 40 frames of a moving clip, every mark up, through `--pipe` once and `--repeat 3` | each check's own tolerance, unchanged; the two `--pipe` streams **byte for byte** (`cmp`) | 320x180 only; the guard is on host time, not pixels |
+| `--hostclock` (v0.2.2) | Resolume's clock, undeclared, three draws an instant, paced in real time after a warm-up instance: ms from 1e8 and seconds from 100, 18 frames each; then the harness's declared seconds with a 0.1 s stall before frame 9. Defaults with Scratches, Dust and Hair at 1 | per host: every repeat's window (`LastWindowForTest`) and picture **exactly** its first draw's; no step over **0.1 s** (before the switch the steps are this machine's scheduling; measured ≤ 20.9 ms); from frame 8 every step the host's 1/60 s within **1e-9 s** (measured 9.9e-12); the declared host's every step its clock's within 1e-9 (3.8e-17) | 320x180; GPU only (real-time pacing) |
+| `--glstate` (v0.2.2) | a dirtied host (additive blend, depth test, a quarter-frame scissor, cull everything, unit 3 active, textures on units 0–3, a program, vertex array, array, pack and unpack buffers, odd alignments and row lengths, a clear colour, a separate read framebuffer) in three groups and all at once, 8 draws each of the moving card with every mark up and Mix 0.7; then InitGL and DeInitGL with all of it dirty | **exact**: every item as it was handed over after every draw, 0 bytes different from the same frames from a clean state, no frame failed; InitGL and DeInitGL change 0 items and the frames after InitGL are a clean InitGL's to the byte | 320x180 and 1280x720; GPU only (the software renderer is not bit-repeatable across runs) |
+| `--construct` (v0.2.2) | 50 constructions, the first timed; a `GATE_LOG_DIR` that does not exist yet (main makes one with an apostrophe in its name); then InitGL on the first | the first under **1 ms** (a shell's fork and exec is milliseconds; the parameter table is µs; measured 9–11 µs); no folder made by any constructor; after InitGL the log is in that folder and says the plugin loaded | none; must be the process's first `Gate`, so `main()` runs it first, and fails if `GATE_LOG_DIR` names a folder that exists |
 
 Deliberately NOT relied on: a hardware-filtered read (the bilinear is by hand), GLSL `sin`
 or `cos` in anything checked (the dust's rotation is a CPU cos/sin), exact cancellation
@@ -230,7 +329,11 @@ picture's own coordinates and has not met a real host.
 
 `gatest --negative` runs eight, and `--perturb BITS` runs any check verbosely against one.
 Each perturbs the *plugin's* model — a `Perturb` bit the shipped plugin carries at zero —
-never the harness's expectation.
+never the harness's expectation. The v0.2.2 checks `--hostclock`, `--glstate` and
+`--construct` have no `Perturb` bit; each was instead run against v0.2.1's code and failed
+there (5 of 8, 8 of 11, 2 of 3; see the traps). verify.sh's `--pipe` repeat comparison, on
+the harness's declared clock, passes on v0.2.1 too (a repeat there was already a zero step):
+it guards against a regression, and Resolume's undeclared clock is `--hostclock`'s job.
 
 | perturbation | what fails, at 320x180, 1280x720 and on the software renderer |
 | --- | --- |
@@ -291,6 +394,14 @@ uniform. (Since the OpenFX port the print-data row and the uniforms' values are 
 `gatest --pipe` gave byte-identical output before and after the move.) Change one of those here and change the page by hand. The page says so in its
 banner and disclosure.
 
+**v0.2.2 in the demo.** The hold's `previousHeld` is ported to `demo/plugin.js` (the frame
+the older picture actually holds, not `heldFrame − 1`). The repeat guard and the one-clock
+step of `advanceClock` are not: the page's clock is the kit's, with no unit vote, and it draws
+each frame once, so neither the switch nor a repeat can arise there. Nor is `HostGLState`
+(the page owns its WebGL context) or the Arena presets (Resolume's menu, not a control). The
+`previousHeld` change is only live once the page is redeployed (a push to main does it; see
+Deploy below); until then the live page is v0.2.1's.
+
 **What differs, each said on the page:** the host's frame is the browser's
 requestAnimationFrame, so **the flicker beats against the viewer's display rate** (12 Hz
 at 60, 48 Hz at 120, none at 72 or 144) and the line under the picture reports the rate
@@ -335,6 +446,17 @@ same strip. **What is mirrored** is the output pass and the capture's sRGB decod
 `Projection.cpp` is `kOutputBody` in C++, line for line, in float, in the shader's order,
 and both copies carry `//= mirrored`. The GLSL strings were not touched (the demo checks
 them character for character); the markers are C++ comments outside them.
+
+**v0.2.2 changes nothing here.** The clock, repeat, GL-state and constructor fixes are all in
+`Gate.cpp`, `GLState.h` and `Diag.cpp`, none of which the OpenFX build links; the shared model
+code did not change. `ofx_agree.py` (in verify.sh) and `ofx_sequence.py` pass as before; the
+latter's simulation of the FFGL bookkeeping now carries `previousHeld` too. **Every ofxprobe
+render in verify.sh and `ofx_agree.py` passes `--no-system-dirs`** (`ofx_sequence.py` already
+did), so an installed Gate in `/Library/OFX/Plugins` can't be what is measured; verify.sh prints
+a note when one is installed instead of failing. That note matters: **a host that scans
+`/Library/OFX/Plugins` loads the copy there, not the build**, and this Mac has a stale Gate
+installed there from 2026-10-08, so Resolve on this Mac runs that one until someone replaces it
+by hand (it is root-owned; never from a session).
 
 **The clock is the timeline.** OFX renders frames out of order, alone and concurrently, so
 nothing accumulates. Output frame t is on screen for one frame period and its exposure is
@@ -581,7 +703,8 @@ at 320x180 and 1280x720 and on the software renderer.
 - **Hold.** At 24 and 25 fps every one-frame exposure (110, 107) shows the input captured
   at its frame's pull-down; every lit straddling exposure (73, 76) blends the two in the
   shutter's proportions; 24, 24, 24 and 25, 25, 25 pictures captured a second. At 2400 Hz
-  every exposure containing a pull-down is exactly black, every one inside an opening 2.0x.
+  (1800 Hz from v0.2.2; see the traps) every exposure containing a pull-down is exactly
+  black, every one inside an opening 2.0x.
 - **Scratch.** A base-side scratch on whole pixels takes exactly 50% off exactly its
   columns (400–419 at 1280) on 46 frames of a moving, weaving picture; an emulsion scratch
   at 791.0834 px reads back to 1.8e-5 px (bound 1.6e-4) and moves 5e-8 px; four of the
@@ -611,11 +734,49 @@ at 320x180 and 1280x720 and on the software renderer.
   time; its temporal window is what it declares; `tools/verify.sh` (now with the openfx step)
   passes on a fresh universal build; it costs about 19 ms a 1080p frame on 8 threads.
 
+### Added for v0.2.2 (2026-11-29, same machine)
+
+`tools/verify.sh` green against a fresh universal build, its oxbow step and its "Arena
+presets" step included. Each fix has a check that fails on v0.2.1's code.
+
+- **Repeats.** Every physics check passes with `--repeat 3` at 320x180; 40 frames of a moving
+  clip with every mark up are byte for byte the same drawn once and three times an instant.
+  (On the harness's declared clock a repeat was already a zero step, and the `--pipe`
+  comparison passes on v0.2.1 too; the undeclared clock is the next line.)
+- **Resolume's clock** (`--hostclock`, 8 checks; v0.2.1 failed 5). Milliseconds from 1e8 and
+  seconds from 100, undeclared, three draws an instant: 0 of 36 repeats moved the film or
+  changed a byte (v0.2.1: 8 of 36 moved it, 10 differed); the longest step 18.8 and 20.9 ms
+  (v0.2.1: 250.9 and 250.7 ms at the switch); from frame 8 every step the host's 1/60 s within
+  9.9e-12 s. The declared clock with a 0.1 s stall: 0 repeats differ (v0.2.1: 2, on frame 9).
+- **GL state** (`--glstate`, 11 checks at 320x180 and 1280x720; v0.2.1 failed 8). Every item
+  handed back after every draw, InitGL and DeInitGL; 0 bytes different from a clean state's
+  frames; no frame failed (v0.2.1: 8 of 8 with an unpack buffer bound).
+- **Construct** (`--construct`, 3 checks; v0.2.1 failed 2). The first constructor 9–11 µs
+  (v0.2.1: 3,015–4,460 µs), no folder made; after InitGL the log is in a fresh `GATE_LOG_DIR`
+  with an apostrophe in its path.
+- **Unchanged.** Every physics check, negative control, the sweep, `--pipe`, oxbow and the
+  OpenFX steps pass as before; opaque output on a moving clip is byte-identical to v0.2.1's;
+  the bench 0.077–0.093 / 0.093–0.094 / 0.265–0.274 ms over two runs, the same within a
+  shared GPU's noise.
+- **Arena presets.** verify.sh's "Arena presets" step: the compiled-in XML is what
+  `presets/arena.json` says.
+- **In Arena 7.29 on macOS**, through its REST API: the plugin loaded, all six presets are
+  listed and each recalls exactly (`arena_presets.py check`), and each was drawn there as a
+  still on a test picture (`arena_presets.py shots`). None was checked moving.
+
 ### Assumed, or not done
 
-- ☠️ **Never loaded into Resolume on macOS.** Everything numeric was compiled, rendered and
-  measured offline against the real plugin class in a headless CGL context, plus an `oxbow` load.
-- **Windows, in Resolume Arena 7.27.1** (win-lab, Mesa llvmpipe, no GPU, 2026-09-25): the DLL
+- ☠️ **In Resolume, only driven through REST, and through the Windows gate's still.** On
+  macOS, v0.2.2's presets were checked in Arena 7.29 (above); the repeat guard, the one-clock
+  step, `previousHeld`, `HostGLState` and the quiet constructor are proven by the harness
+  against what Arena does, not watched in Arena. Everything else was compiled, rendered and
+  measured offline against the real plugin class in a headless CGL context, plus an `oxbow`
+  load.
+- **Not verified: thumbnails at another size.** If Arena drew a thumbnail through the same
+  instance at another raster, each such draw would be a resize, and the held pictures would be
+  resampled on every draw (a repeat moves no film, but the raster change still resamples).
+  Nothing has shown whether Arena does that.
+- **Windows, in Resolume Arena 7.27.1** (v0.1.0; win-lab, Mesa llvmpipe, no GPU, 2026-09-25): the DLL
   release.yml built from 4b93032 loads from Extra Effects, registers as `SW Gate` / `GA01` /
   effect, all 21 host controls match the declaration (`plugin-bench/arena/expect/gate.json`,
   a96433e), it renders, Arena's log stays clean: 9 of the gate's 9 checks, one run. Live:
@@ -624,7 +785,7 @@ at 320x180 and 1280x720 and on the software renderer.
   a still, but the projection is not (weave, dust, splices and flicker change every frame),
   so the gate's noise floor is 7.29 levels and the time and print controls sit under it
   (copperlist's class); the harness's checks and sweep carry them. MSVC compiled it first
-  time.
+  time. v0.2.2 on Windows: WINDOWS_PENDING.
 - **The checks verify the stated model, not a projector.** The weave's σ, ρ and shrinkage
   law, the scratch and dust rates and sizes, the hair, the splice and the three fade rates
   are chosen, not measured from film; the geometry (pitch, apertures, cue timing) and the
@@ -633,7 +794,11 @@ at 320x180 and 1280x720 and on the software renderer.
   lamps' colours. The sweep proves each control moves the picture; nothing measures how.
 - **Seen on Resolume's bundled demo clips** (CG loops) through `--pipe`; never on camera
   footage, never on film scans.
-- **The clock-unit voting** is readout's, which has met Arena; this plugin has not.
+- **The clock** is readout's unit voting with wheel's one-clock step and the fleet's repeat
+  guard (`advanceClock`, v0.2.2). The harness runs it as Resolume sends time (`--hostclock`:
+  milliseconds from 1e8, undeclared, three draws an instant, paced in real time) and a
+  seconds host; in Arena it has only drawn stills, so its film timing over a session is
+  unwatched.
 - **Not verified at 4K**, only benchmarked there.
 - **The OpenFX build has met one real host**: Resolve 21.1's Fusion page, which reports no
   frame rate on the clips and failed the first build; the fixed build renders there within 1/255 of the
@@ -642,7 +807,8 @@ at 320x180 and 1280x720 and on the software renderer.
   `dlopen` on Rocky 8 in CI. The Windows build is only known to compile. Its colour handling assumes
   display-referred input, as the FFGL build does; nothing has checked how a host's colour
   management feeds it.
-- **No factory presets, seed or Stock control.** There is a user guide
+- **No Preset control, seed or Stock control.** v0.2.2 adds six Arena-native presets in
+  Resolume's own menu (see *Arena-native presets*), which the OpenFX build doesn't have. There is a user guide
   (`docs/USER-GUIDE.md`, the only copy anyone edits; the PDF and the site page are
   generated by the website's `build_guides.py`).
 - **Filming the release video** (`stoatworks-backend/video/projects/gate/`, 60 fps):
@@ -693,11 +859,59 @@ at 320x180 and 1280x720 and on the software renderer.
 
 ---
 
+## Arena-native presets (v0.2.2)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`): Fresh Print (a new print),
+Rep-House Print (a well-run repertory print), Faded Seventies Print (a faded 1970s print, Age
+0.85), Carbon-Arc Picture Palace (a carbon-arc house), Silent Era 18 fps (an 18 fps silent
+print, heavily worn) and Tungsten Home Projector (16 fps, tungsten). Every one sets FPS,
+Blades, Shutter Angle, Lamp and the eight wear controls (Weave, Shrinkage, Hair, Scratches,
+Dust, Splices, Age, Vignette). Ledger keyed `GA01`.
+
+- **There is no Preset control, so every preset is Arena-only and `presets/arena.json` is
+  written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(gate_core … GA01)`) compiles that in, so commit both: the build needs
+  nothing but CMake. verify.sh's "Arena presets" step runs the kit's `build . --check` and
+  fails if the XML is stale; it is skipped loudly when the kit is missing
+  (`ARENA_PRESETS_KIT` overrides the path).
+- **Values are the sliders' 0..1**, so convert from the units: Shutter Angle = (degrees − 45)
+  / 270 (270° is 0.8333, 300° 0.9444, 315° 1.0); Splices = per minute / 60; Shrinkage =
+  percent / 2; Vignette = corner angle in degrees / 35. Choices (FPS, Blades, Lamp) are
+  written by option NAME ("24", "3", "Carbon Arc"), looked up in
+  `presets/arena-schema.json`'s stored values, never by position.
+- **All six are 3 blades at 270° or wider**, for the same reason as the default
+  (photosensitivity, "The three questions" above): at a 60 Hz output about ±8% or less (24 fps
+  at 270° about ±8% at 12 Hz; 18 fps at 300° about ±4% at 6 Hz). Keep any new one there or say
+  why not.
+- **`keep` (no preset touches them):** Framing (where the frame line sits is a property of the
+  clip, not the look), Mix and Arena's Opacity. Cue Dots is an event (a momentary button) and
+  can't be stored in a preset. The About block is text and buttons: never carried.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the control list
+  into `presets/arena-schema.json` (15 controls, 3 choices; redo it when a control changes);
+  `check` and `shots` need Arena restarted on the new build, because it reads the preset folder
+  once, at startup.
+- **The install:** the constructor calls `installBundled` once per process, only inside Arena
+  or Avenue. It replaces only a preset it wrote and the user hasn't edited, and never deletes
+  one, so a renamed or dropped preset stays on users' disks: keep the names stable.
+  `STOATWORKS_ARENA_PRESETS=off` stops it. `source/ArenaPresets.{h,cpp}` and
+  `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`: fix the master, never here.
+- Names are file names: Arena drops commas from a listed name, and the kit's `build` refuses
+  one.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills, never
+  watched moving.
+
+---
+
 ## Siblings
 
 - **filament** — the plugin shape, the harness, `--pipe` with SIGPIPE ignored, the
   software pass, verify, the negative controls.
 - **readout** — a shutter in time; the clock-unit voting.
+- **wheel** — `Clock.cpp`'s one-clock step and repeat guard, which `advanceClock` follows (v0.2.2).
+- **fax** — the fleet's `HostGLState`, widened here to four texture units (v0.2.2).
 - **standards, cadence** — frame rates beating against display rates.
 - **rebate** — the negative and its scan; the neighbour this is not.
 - **tinsel** — `PassBuffer`, `sweep.py`, CI, the fleet's trap list.
