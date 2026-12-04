@@ -204,7 +204,7 @@ Read `AGENTS.md` before changing the shutter, the hold, the print or a check's t
   presets list, recall exactly and draw as stills; never watched moving. Everything numeric
   is measured offline against the real plugin class in a headless CGL context, plus an
   `oxbow` load. On Windows v0.1.0 passed the fleet's Arena gate (Arena 7.27.1, llvmpipe), 9/9
-  (see AGENTS.md); v0.2.2 on Windows: WINDOWS_PENDING.
+  (see AGENTS.md); v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - Not verified: if Arena drew thumbnails through the same instance at another size, the held
   pictures would be resampled on every draw.
 - **The OpenFX build has met one real host**: Resolve 21.1's Fusion page, where the

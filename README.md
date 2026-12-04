@@ -6,7 +6,7 @@
 > recalled exactly and drawn there as stills on a test picture, never watched moving. It's also
 > loaded by [oxbow](https://github.com/stoatworks-labs/oxbow), which is a real FFGL host but
 > isn't Resolume. On Windows v0.1.0 passed the fleet's Arena gate in Resolume Arena 7.27.1 on
-> software rendering; v0.2.2 on Windows: WINDOWS_PENDING. The OpenFX build renders in DaVinci Resolve
+> software rendering; v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. The OpenFX build renders in DaVinci Resolve
 > Studio 21.1 on macOS as a Fusion tool, within one level in 255 of the test host (its first
 > build failed there; this one's fixed), and I haven't tried it in Vegas, Nuke or Natron.
 > Everything else is measured by an offline harness that drives the real plugin class in a
@@ -338,7 +338,7 @@ one frame of a resize); the print is on the CPU and costs a 4 KB texture row.
 
 ### In Resolume Arena, on Windows
 
-On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed. v0.2.2 on Windows: WINDOWS_PENDING.
+On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed. v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 ### What filming the release video found
 

@@ -31,7 +31,7 @@ dyes have just started to go.*
 > REST API: it loads in Arena 7.29, and its six presets are listed, each recalls exactly, and
 > each was drawn there as a still on a test picture, never watched moving. The fleet's own test
 > host, `oxbow`, has run it for 120 frames.
-> On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed. v0.2.2 on Windows: WINDOWS_PENDING.
+> On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on software rendering (win-lab, Mesa llvmpipe, no GPU), with all 21 host controls matching what the plugin declares, in the fleet's Arena gate (9 of 9 checks). The gate's picture is a still, but the projection never stands still (the weave, the dust and the flicker change every frame, a noise floor of 7.3 levels), so 9 of the 15 valued controls read as moving the picture and six read inconclusive (FPS, Shutter Angle, Scratches, Dust, Hair, Splices); none read dead. Software rendering says nothing about a GPU or about speed. v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 > The OpenFX build renders in DaVinci Resolve Studio 21.1 on macOS as a Fusion tool, within
 > one level in 255 of the fleet's test host (its first build failed there; this one's
 > fixed). It hasn't been tried on Resolve's Edit or Color page, in Vegas, Nuke or Natron, and
@@ -473,7 +473,7 @@ The CPU render costs far more than the GPU's: see Performance.
   and its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody
   has watched it moving in Arena's window. Everything numeric, the v0.2.2 fixes included, was
   compiled, rendered and measured offline against the real plugin class in a headless CGL
-  context, plus an `oxbow` load. v0.2.2 on Windows: WINDOWS_PENDING.
+  context, plus an `oxbow` load. v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **Never seen on camera footage or film scans**, only on Resolume's bundled CG loops.
 - **Checked at 320 × 180 and 1280 × 720** in the harness, and only timed at 4K.
 - **Only ever run on an Apple M4 Max**, although the macOS build contains an Intel slice. On

@@ -15,7 +15,7 @@ A film projector's gate, shutter and print, as an FFGL 2.1 effect (`GA01`, shown
 OpenFX build, on 2026-10-04; v0.2.1 on 2026-10-06. **v0.2.2** adds six
 Arena-native presets (below) and the fixes under "Resolume's habits, found for v0.2.2" in the
 traps. On macOS Resolume has only driven it through its REST API (Arena 7.29: the presets
-listed, recalled exactly and drawn as stills); v0.2.2 on Windows: WINDOWS_PENDING.
+listed, recalled exactly and drawn as stills); v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 Since 2026-10-03 it is also an **OpenFX** effect (`com.stoatworks.gate`, shown as **Gate**
 under Stoatworks) for Resolve, Vegas, Nuke and Natron: a CPU render over the host's buffer,
@@ -785,7 +785,7 @@ presets" step included. Each fix has a check that fails on v0.2.1's code.
   a still, but the projection is not (weave, dust, splices and flicker change every frame),
   so the gate's noise floor is 7.29 levels and the time and print controls sit under it
   (copperlist's class); the harness's checks and sweep carry them. MSVC compiled it first
-  time. v0.2.2 on Windows: WINDOWS_PENDING.
+  time. v0.2.2 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The checks verify the stated model, not a projector.** The weave's σ, ρ and shrinkage
   law, the scratch and dust rates and sizes, the hair, the splice and the three fade rates
   are chosen, not measured from film; the geometry (pitch, apertures, cue timing) and the
